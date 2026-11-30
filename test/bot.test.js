@@ -17,7 +17,7 @@ function createHarness({ failEdit = false, echoReplyId = false } = {}) {
       },
       spawn(request) {
         spawned.push(request)
-        const isReply = request.argv.includes('+messages-reply')
+        const isReply = request.argv.includes('+messages-reply') || request.argv.includes('+messages-send')
         const isEdit = request.argv.includes('+messages-edit')
         const exitCode = isEdit && failEdit ? 1 : 0
         return {
@@ -920,6 +920,27 @@ test('a layout violation is logged without blocking the reply', async () => {
     assert.equal(parsed.transport, 'reply')
     assert.ok(parsed.violations.includes('too-long'))
     assert.ok(parsed.violations.includes('unbroken-paragraph'))
+    await new Promise(resolve => setTimeout(resolve, 40))
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('the newest send is remembered so it can be recalled', async () => {
+  const { bot, stateDir, spawned } = await createBot()
+  try {
+    bot.cli.chatInfo = async chatId => ({ chatId, name: 'Runtime group', botMember: true })
+    await bot.bindChat('oc_1', 'ses_1')
+    const host = new BotHost(bot.ctx, bot.config, [bot])
+    await host.sendToChat({ sessionId: 'ses_1', chatId: 'oc_1', text: '要撤回的话' })
+    const entry = host.lastSend('ses_1', 'oc_1')
+    assert.ok(entry, 'the send must be recorded')
+    assert.equal(entry.chatId, 'oc_1')
+    const recalled = await host.withdrawLast('ses_1', 'oc_1')
+    assert.equal(recalled, true)
+    assert.ok(spawned.some(request => request.argv.includes('delete')), 'the message must be deleted')
+    assert.equal(host.lastSend('ses_1', 'oc_1'), undefined, 'a recalled send is forgotten')
     await new Promise(resolve => setTimeout(resolve, 40))
   } finally {
     await bot.dispose()

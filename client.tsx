@@ -96,6 +96,9 @@ const zh: Record<string, string> = {
   sendToGroupSending: '发送中…',
   sendToGroupDone: '已发送到 {name}',
   sendToGroupUndo: '撤销',
+  sendToGroupQueued: '已发起发送到 {name}，群里稍后可见',
+  sendToGroupRecalled: '已撤回刚才那条群消息',
+  sendToGroupRecallFailed: '撤回失败，请到群里手动撤回',
   sendToGroupFailed: '发送失败：{error}',
   sendToGroupTopic: '{name} · 话题',
   sendToGroupRead: '读',
@@ -468,6 +471,21 @@ function renderOverlay(node: ReactNS.ReactNode): ReactNS.ReactElement {
   return node as ReactNS.ReactElement
 }
 
+/** Wait until the message this Session just sent into a chat is visible. */
+async function waitForSend(sessionId: string, chatId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 900))
+    try {
+      const response = await fetch(`${FEISHU_API}?action=lastSend&sessionId=${encodeURIComponent(sessionId)}&chatId=${encodeURIComponent(chatId)}`)
+      const payload = await response.json() as { value?: { sent?: boolean } }
+      if (payload.value?.sent === true) return true
+    } catch {
+      // A failed poll is not a failed send; keep waiting.
+    }
+  }
+  return false
+}
+
 /** Success tick matching the toast primitive's icon weight. */
 function NoteCheckIcon(): ReactNS.ReactElement {
   return (
@@ -518,7 +536,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
 
-  const [note, setNote] = React.useState<{ text: string; previous?: string; error?: boolean; leaving?: boolean } | null>(null)
+  const [note, setNote] = React.useState<{ text: string; recallChatId?: string; error?: boolean; leaving?: boolean } | null>(null)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const buttonRef = React.useRef<HTMLButtonElement | null>(null)
   /** The portaled menu is outside rootRef, so it needs its own containment check. */
@@ -642,12 +660,11 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
       setNote({ text: t('sendToGroupReadManual'), error: true })
       return
     }
-    const previous = draft
     inputActions.setDraft(`用 feishu_read_chat 读一下飞书群「${target.label}」最近 10 条消息，结合当前会话的上下文分析，把要点告诉我；需要我在群里回的话再问我。`)
     window.setTimeout(() => {
       inputActions.submit?.()
       setBusy(false)
-      setNote({ text: t('sendToGroupReadDone', { name: target.label }), previous })
+      setNote({ text: t('sendToGroupReadDone', { name: target.label }) })
     }, 30)
   }
 
@@ -676,7 +693,11 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
       window.setTimeout(() => {
         inputActions.submit?.()
         setBusy(false)
-        setNote({ text: t('sendToGroupDone', { name: target.label }), previous })
+        void waitForSend(sessionId, target.chatId).then(sent => {
+          setNote(sent
+            ? { text: t('sendToGroupDone', { name: target.label }), recallChatId: target.chatId }
+            : { text: t('sendToGroupQueued', { name: target.label }) })
+        })
       }, 30)
       return
     }
@@ -790,13 +811,24 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
         >
           <span className="ft-send-note-icon" aria-hidden="true">{note.error === true ? NoteErrorIcon() : NoteCheckIcon()}</span>
           <span className="ft-send-note-text">{note.text}</span>
-          {note.previous === undefined || note.previous.trim() === '' ? null : (
+          {note.recallChatId === undefined ? null : (
             <button
               type="button"
               className="ft-send-undo"
               onClick={() => {
-                inputActions.setDraft(note.previous ?? '')
+                const chatId = note.recallChatId
+                if (chatId === undefined) return
                 setNote(null)
+                void fetch(FEISHU_API, {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({ action: 'withdrawLast', sessionId, chatId }),
+                })
+                  .then(response => response.json())
+                  .then((payload: { ok?: boolean }) => {
+                    setNote({ text: t(payload.ok === true ? 'sendToGroupRecalled' : 'sendToGroupRecallFailed') })
+                  })
+                  .catch(() => setNote({ text: t('sendToGroupRecallFailed'), error: true }))
               }}
             >
               {t('sendToGroupUndo')}

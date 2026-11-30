@@ -185,6 +185,14 @@ export class FeishuBot {
   private readonly digestCache: Map<string, { at: number; summary: string; large: boolean }>
   /** Optional seam holder; public so hosts and tests can inject a backend. */
   readonly subagents: SubagentSeam
+  /**
+   * The newest message each Session sent into a chat.
+   *
+   * The composer's undo recalls the actual group message, so the bridge has to
+   * remember what it just posted — the model-side tool call never returns an id
+   * to the UI that triggered it.
+   */
+  private readonly lastSends: Map<string, { chatId: string; threadId: string; messageId?: string; at: number }>
   /** Recently sent manual messages, so a double click sends one message. */
   private readonly manualSends: Map<string, { at: number; messageId?: string }>
   /** Per-chat chain: a second approval waits instead of failing closed. */
@@ -259,6 +267,7 @@ export class FeishuBot {
     this.requestTrust = new Map()
     this.approvalQueue = new Map()
     this.manualSends = new Map()
+    this.lastSends = new Map()
     this.recentSenders = new Map()
     this.senderNames = new Map()
     this.dangerPatterns = compileDenyPatterns(DEFAULT_DENY_PATTERNS)
@@ -1789,6 +1798,24 @@ export class FeishuBot {
     return registry?.get(this.config.workspaceId)
   }
 
+  /** The newest message this bot posted for one Session. */
+  lastSend(sessionId: string): { chatId: string; threadId: string; messageId?: string; at: number } | undefined {
+    const entry = this.lastSends.get(sessionId)
+    // Older than two minutes is no longer "the message I just sent".
+    if (entry === undefined || Date.now() - entry.at > 120_000) return undefined
+    return entry
+  }
+
+  /** Drop the record once a recall succeeded, so it cannot be used twice. */
+  forgetLastSend(sessionId: string): void {
+    this.lastSends.delete(sessionId)
+  }
+
+  /** Recall one message this bot posted. */
+  async withdrawMessage(messageId: string): Promise<void> {
+    await this.cli.withdraw(messageId)
+  }
+
   /** Newest messages of one conversation, oldest last. */
   async readMessages(chatId: string, threadId = '', limit = 20): Promise<Array<{
     messageId: string
@@ -1817,7 +1844,7 @@ export class FeishuBot {
    * the caller has already checked the binding. The text is prefixed with the
    * actor's name only when that name is actually known.
    */
-  async sendManual(input: { chatId: string; threadId: string; text: string }): Promise<{ messageId?: string; chatName?: string }> {
+  async sendManual(input: { chatId: string; threadId: string; text: string; sessionId?: string }): Promise<{ messageId?: string; chatName?: string }> {
     const text = typeof input.text === 'string' ? input.text.trim() : ''
     if (text === '') throw new Error('text is required')
     // A double click must not post twice; Feishu's own idempotency key is
@@ -1841,6 +1868,14 @@ export class FeishuBot {
         : await this.cli.reply(anchor, body, { inThread: true, keySuffix })
     }
     this.manualSends.set(fingerprint, { at: Date.now(), messageId })
+    if (input.sessionId !== undefined) {
+      this.lastSends.set(input.sessionId, {
+        chatId: input.chatId,
+        threadId: input.threadId,
+        ...(messageId === undefined ? {} : { messageId }),
+        at: Date.now(),
+      })
+    }
     if (this.manualSends.size > 100) {
       const oldest = [...this.manualSends.entries()].sort((a, b) => a[1].at - b[1].at)[0]
       if (oldest !== undefined) this.manualSends.delete(oldest[0])
@@ -2471,6 +2506,25 @@ export class BotHost {
     }
   }
 
+  /** The newest message this Session posted into one chat, if recent enough. */
+  lastSend(sessionId: string, chatId: string): { chatId: string; threadId: string; messageId: string; at: number } | undefined {
+    const entry = this.bots.map(bot => bot.lastSend(sessionId)).find(row => row !== undefined && row.chatId === chatId)
+    if (entry === undefined || entry.messageId === undefined) return undefined
+    return { chatId: entry.chatId, threadId: entry.threadId, messageId: entry.messageId, at: entry.at }
+  }
+
+  /** Recall the newest message this Session posted into one chat. */
+  async withdrawLast(sessionId: string, chatId: string): Promise<boolean> {
+    const entry = this.lastSend(sessionId, chatId)
+    if (entry === undefined) return false
+    const owner = this.bots.find(bot => bot.registry.entries().some(([, record]) =>
+      record.chatId === entry.chatId && (record.threadId ?? '') === entry.threadId))
+    if (owner === undefined) return false
+    await owner.withdrawMessage(entry.messageId)
+    owner.forgetLastSend(sessionId)
+    return true
+  }
+
   /** Resolve a name or id among the conversations this Session owns. */
   async resolveOwnedConversation(sessionId: string, query: string): Promise<{ chatId: string; threadId: string }> {
     const owned = this.bots.flatMap(bot => bot.registry.entries()
@@ -2511,7 +2565,12 @@ export class BotHost {
     if (owner === undefined) {
       throw Object.assign(new Error('this session does not own that conversation'), { code: 'NOT_BOUND' })
     }
-    const result = await owner.sendManual({ chatId: input.chatId, threadId, text: input.text })
+    const result = await owner.sendManual({
+      chatId: input.chatId,
+      threadId,
+      text: input.text,
+      sessionId: input.sessionId,
+    })
     return { ...result, botId: owner.config.botId } as { messageId?: string; chatName?: string }
   }
 
@@ -3072,6 +3131,17 @@ async function handleFeishuApi(req: IncomingMessage, res: ServerResponse, bot: B
     sendJson(res, 200, { ok: true, value: await bot.bindingStatus(true) })
     return
   }
+  if (action === 'lastSend') {
+    const sessionId = url.searchParams.get('sessionId') ?? ''
+    const chatId = url.searchParams.get('chatId') ?? ''
+    if (sessionId === '' || chatId === '') {
+      sendJson(res, 400, { ok: false, error: 'sessionId and chatId are required' })
+      return
+    }
+    const entry = bot.lastSend(sessionId, chatId)
+    sendJson(res, 200, { ok: true, value: entry === undefined ? { sent: false } : { sent: true, ...entry } })
+    return
+  }
   if (action === 'sendToChat') {
     const text = typeof body.text === 'string' ? body.text : ''
     if (chatId === '' || sessionId === '') {
@@ -3088,6 +3158,19 @@ async function handleFeishuApi(req: IncomingMessage, res: ServerResponse, bot: B
     } catch (error) {
       const code = (error as { code?: string }).code === 'NOT_BOUND' ? 403 : 400
       sendJson(res, code, { ok: false, error: error instanceof Error ? error.message : String(error) })
+    }
+    return
+  }
+  if (action === 'withdrawLast') {
+    if (sessionId === '' || chatId === '') {
+      sendJson(res, 400, { ok: false, error: 'sessionId and chatId are required' })
+      return
+    }
+    try {
+      const recalled = await bot.withdrawLast(sessionId, chatId)
+      sendJson(res, 200, { ok: true, value: { recalled } })
+    } catch (error) {
+      sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error) })
     }
     return
   }
