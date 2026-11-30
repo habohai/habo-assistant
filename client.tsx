@@ -411,17 +411,16 @@ const COMPOSER_CSS = `
 .ft-send-row-icon { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-elevated, #fff); box-shadow: 0 1px 3px rgba(15,23,42,.12); font-size: 12px; line-height: 22px; color: var(--dsw-alias-label-secondary, #4B5563); cursor: pointer; }
 .ft-send-row-icon:hover { color: var(--dsw-alias-state-business-primary, #3370FF); }
 .ft-send-row-icon.read:hover { color: var(--dsw-alias-state-success-primary, #16A34A); }
-.ft-send-note { position: fixed; top: 40px; left: 50%; z-index: 1100; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(640px, calc(100vw - 48px)); padding: 12px 16px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-toast-bg, #2B2F36); color: var(--dsw-alias-toast-label, #fff); font-size: 14px; line-height: 22px; box-shadow: var(--dsw-shadow-lv3, 0 8px 24px rgba(0,0,0,.18)); transform: translate(-50%); animation: ft-toast-in .16s ease-out, ft-toast-fade 1s ease 6s forwards; }
-.ft-send-note.error { background: var(--dsw-alias-toast-bg, #2B2F36); }
-.ft-send-note.leaving { animation: ft-toast-fade 1s ease forwards; }
+.ft-send-note { position: fixed; top: 16px; left: 50%; z-index: 1100; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 48px)); padding: 10px 14px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-bg-elevated, #fff); color: var(--dsw-alias-label-primary, #1F2329); font-size: 14px; line-height: 22px; border: 1px solid var(--dsw-alias-border-secondary, rgba(0,0,0,.08)); box-shadow: var(--dsw-shadow-lv3, 0 8px 24px rgba(15,23,42,.16)); transform: translate(-50%); animation: ft-toast-in .16s ease-out; }
+.ft-send-note.leaving { animation: ft-toast-fade .2s ease forwards; }
 .ft-send-note-icon { display: grid; place-items: center; flex: none; color: var(--dsw-alias-state-success-primary, #16A34A); }
 .ft-send-note.error .ft-send-note-icon { color: var(--dsw-alias-state-warn-label, #D97706); }
 .ft-send-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ft-send-undo { padding: 0; margin-inline: 3px; border: 0; background: none; color: var(--dsw-alias-toast-action, #4D6BFE); font: inherit; cursor: pointer; }
+.ft-send-undo { flex: none; padding: 0; margin-inline: 3px; border: 0; background: none; color: var(--dsw-alias-state-business-primary, #3370FF); font: inherit; cursor: pointer; }
 @media (hover: hover) { .ft-send-undo:hover { opacity: .8; } }
 @keyframes ft-toast-in { 0% { opacity: 0; transform: translate(-50%, -6px); } }
-@keyframes ft-toast-fade { to { opacity: 0; visibility: hidden; } }
-@media (prefers-reduced-motion: reduce) { .ft-send-note { animation: ft-toast-fade 1s ease 6s forwards; } }
+@keyframes ft-toast-fade { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ft-send-note, .ft-send-note.leaving { animation: none; } }
 .ft-send-spin { animation: ft-send-rotate .9s linear infinite; transform-origin: 50% 50%; }
 @keyframes ft-send-rotate { to { transform: rotate(360deg); } }
 `
@@ -791,7 +790,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
         >
           <span className="ft-send-note-icon" aria-hidden="true">{note.error === true ? NoteErrorIcon() : NoteCheckIcon()}</span>
           <span className="ft-send-note-text">{note.text}</span>
-          {note.previous === undefined ? null : (
+          {note.previous === undefined || note.previous.trim() === '' ? null : (
             <button
               type="button"
               className="ft-send-undo"
