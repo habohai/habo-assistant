@@ -411,17 +411,17 @@ const COMPOSER_CSS = `
 .ft-send-row-icon { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-elevated, #fff); box-shadow: 0 1px 3px rgba(15,23,42,.12); font-size: 12px; line-height: 22px; color: var(--dsw-alias-label-secondary, #4B5563); cursor: pointer; }
 .ft-send-row-icon:hover { color: var(--dsw-alias-state-business-primary, #3370FF); }
 .ft-send-row-icon.read:hover { color: var(--dsw-alias-state-success-primary, #16A34A); }
-.ft-send-note { z-index: 60; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; width: max-content; max-width: min(420px, calc(100vw - 48px)); padding: 9px 14px; border-radius: 10px; font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-inverse, #fff); background: var(--dsw-alias-bg-inverse, #1F2329); box-shadow: 0 10px 30px rgba(15,23,42,.28); animation: ft-toast-in .16s ease-out; }
-.ft-send-note.error { background: var(--dsw-alias-state-error-primary, #E5484D); }
-.ft-send-note.leaving { animation: ft-toast-out .2s ease-in forwards; }
-.ft-send-note-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #16A34A); }
-.ft-send-note.error .ft-send-note-dot { background: #fff; }
-.ft-send-note-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.ft-send-undo { flex: none; border: 0; background: transparent; padding: 0; color: var(--dsw-alias-label-inverse, #fff); opacity: .82; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.ft-send-undo:hover { opacity: 1; }
-@keyframes ft-toast-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
-@keyframes ft-toast-out { to { opacity: 0; transform: translate(-50%, 6px); } }
-@media (prefers-reduced-motion: reduce) { .ft-send-note, .ft-send-note.leaving { animation: none; } }
+.ft-send-note { position: fixed; top: 40px; left: 50%; z-index: 1100; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(640px, calc(100vw - 48px)); padding: 12px 16px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-toast-bg, #2B2F36); color: var(--dsw-alias-toast-label, #fff); font-size: 14px; line-height: 22px; box-shadow: var(--dsw-shadow-lv3, 0 8px 24px rgba(0,0,0,.18)); transform: translate(-50%); animation: ft-toast-in .16s ease-out, ft-toast-fade 1s ease 6s forwards; }
+.ft-send-note.error { background: var(--dsw-alias-toast-bg, #2B2F36); }
+.ft-send-note.leaving { animation: ft-toast-fade 1s ease forwards; }
+.ft-send-note-icon { display: grid; place-items: center; flex: none; color: var(--dsw-alias-state-success-primary, #16A34A); }
+.ft-send-note.error .ft-send-note-icon { color: var(--dsw-alias-state-warn-label, #D97706); }
+.ft-send-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ft-send-undo { padding: 0; margin-inline: 3px; border: 0; background: none; color: var(--dsw-alias-toast-action, #4D6BFE); font: inherit; cursor: pointer; }
+@media (hover: hover) { .ft-send-undo:hover { opacity: .8; } }
+@keyframes ft-toast-in { 0% { opacity: 0; transform: translate(-50%, -6px); } }
+@keyframes ft-toast-fade { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .ft-send-note { animation: ft-toast-fade 1s ease 6s forwards; } }
 .ft-send-spin { animation: ft-send-rotate .9s linear infinite; transform-origin: 50% 50%; }
 @keyframes ft-send-rotate { to { transform: rotate(360deg); } }
 `
@@ -467,6 +467,27 @@ function renderOverlay(node: ReactNS.ReactNode): ReactNS.ReactElement {
     return createPortal(node, document.body)
   }
   return node as ReactNS.ReactElement
+}
+
+/** Success tick matching the toast primitive's icon weight. */
+function NoteCheckIcon(): ReactNS.ReactElement {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.6" strokeWidth="1.2" />
+      <path d="m5.2 8.2 2 2 3.6-4" />
+    </svg>
+  )
+}
+
+/** Warning glyph for a failed send. */
+function NoteErrorIcon(): ReactNS.ReactElement {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.6" strokeWidth="1.2" />
+      <path d="M8 4.8v3.6" />
+      <path d="M8 11.1h.01" />
+    </svg>
+  )
 }
 
 /** Chat bubble: the composer row is outline glyphs, so this matches the neighbours. */
@@ -768,7 +789,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
           className={`ft-send-note${note.error === true ? ' error' : ''}${note.leaving === true ? ' leaving' : ''}`}
           role="status"
         >
-          <span className="ft-send-note-dot" aria-hidden="true" />
+          <span className="ft-send-note-icon" aria-hidden="true">{note.error === true ? NoteErrorIcon() : NoteCheckIcon()}</span>
           <span className="ft-send-note-text">{note.text}</span>
           {note.previous === undefined ? null : (
             <button
