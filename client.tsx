@@ -411,8 +411,17 @@ const COMPOSER_CSS = `
 .ft-send-row-icon { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-elevated, #fff); box-shadow: 0 1px 3px rgba(15,23,42,.12); font-size: 12px; line-height: 22px; color: var(--dsw-alias-label-secondary, #4B5563); cursor: pointer; }
 .ft-send-row-icon:hover { color: var(--dsw-alias-state-business-primary, #3370FF); }
 .ft-send-row-icon.read:hover { color: var(--dsw-alias-state-success-primary, #16A34A); }
-.ft-send-note { z-index: 60; display: inline-flex; align-items: center; gap: 8px; width: max-content; max-width: 340px; white-space: nowrap; padding: 7px 10px; border-radius: 8px; font-size: 12px; line-height: 16px; color: var(--dsw-alias-label-primary, #1F2329); background: var(--dsw-alias-bg-elevated, #fff); border: 1px solid var(--dsw-alias-border-secondary, rgba(0,0,0,.08)); box-shadow: 0 8px 24px rgba(15,23,42,.12); }
-.ft-send-undo { border: 0; background: transparent; padding: 0; color: var(--dsw-alias-state-business-primary, #3370FF); font-size: 12px; cursor: pointer; }
+.ft-send-note { z-index: 60; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 10px; width: max-content; max-width: min(420px, calc(100vw - 48px)); padding: 9px 14px; border-radius: 10px; font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dsw-alias-label-inverse, #fff); background: var(--dsw-alias-bg-inverse, #1F2329); box-shadow: 0 10px 30px rgba(15,23,42,.28); animation: ft-toast-in .16s ease-out; }
+.ft-send-note.error { background: var(--dsw-alias-state-error-primary, #E5484D); }
+.ft-send-note.leaving { animation: ft-toast-out .2s ease-in forwards; }
+.ft-send-note-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #16A34A); }
+.ft-send-note.error .ft-send-note-dot { background: #fff; }
+.ft-send-note-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ft-send-undo { flex: none; border: 0; background: transparent; padding: 0; color: var(--dsw-alias-label-inverse, #fff); opacity: .82; font-size: 13px; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ft-send-undo:hover { opacity: 1; }
+@keyframes ft-toast-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translate(-50%, 0); } }
+@keyframes ft-toast-out { to { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .ft-send-note, .ft-send-note.leaving { animation: none; } }
 .ft-send-spin { animation: ft-send-rotate .9s linear infinite; transform-origin: 50% 50%; }
 @keyframes ft-send-rotate { to { transform: rotate(360deg); } }
 `
@@ -489,7 +498,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
 
-  const [note, setNote] = React.useState<{ text: string; previous?: string } | null>(null)
+  const [note, setNote] = React.useState<{ text: string; previous?: string; error?: boolean; leaving?: boolean } | null>(null)
   const rootRef = React.useRef<HTMLDivElement | null>(null)
   const buttonRef = React.useRef<HTMLButtonElement | null>(null)
   /** The portaled menu is outside rootRef, so it needs its own containment check. */
@@ -583,8 +592,16 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
   }, [sessionId])
 
   React.useEffect(() => {
-    if (note === null) return
-    const timer = setTimeout(() => setNote(current => (current === note ? null : current)), 6000)
+    if (note === null || note.leaving === true) return
+    const timer = setTimeout(() => {
+      setNote(current => (current === note ? { ...current, leaving: true } : current))
+    }, 6000)
+    return () => clearTimeout(timer)
+  }, [note])
+
+  React.useEffect(() => {
+    if (note?.leaving !== true) return
+    const timer = setTimeout(() => setNote(current => (current === note ? null : current)), 220)
     return () => clearTimeout(timer)
   }, [note])
 
@@ -602,7 +619,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
     setNote(null)
     if (typeof inputActions.submit !== 'function') {
       setBusy(false)
-      setNote({ text: t('sendToGroupReadManual') })
+      setNote({ text: t('sendToGroupReadManual'), error: true })
       return
     }
     const previous = draft
@@ -618,7 +635,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
     if (busy || blocked !== '' || targets === null) return
     const wantsDraft = mode === 'draft'
     if (wantsDraft && draft.trim() === '') {
-      setNote({ text: t('sendToGroupEmpty') })
+      setNote({ text: t('sendToGroupEmpty'), error: true })
       return
     }
     setBusy(true)
@@ -661,7 +678,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
       inputActions.setDraft('')
       setNote({ text: t('sendToGroupDone', { name: target.label }) })
     } catch (error) {
-      setNote({ text: t('sendToGroupFailed', { error: String((error as Error).message ?? error) }) })
+      setNote({ text: t('sendToGroupFailed', { error: String((error as Error).message ?? error) }), error: true })
     } finally {
       setBusy(false)
     }
@@ -681,7 +698,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
         onMouseDown={(event: ReactNS.MouseEvent) => event.preventDefault()}
         onClick={() => {
           measureAnchor()
-          if (blocked !== '') { setOpen(false); setNote({ text: blocked }); return }
+          if (blocked !== '') { setOpen(false); setNote({ text: blocked, error: true }); return }
           setOpen(current => !current)
         }}
         ref={buttonRef}
@@ -748,11 +765,11 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
       ) : null}
       {note === null ? null : renderOverlay(
         <div
-          className="ft-send-note"
+          className={`ft-send-note${note.error === true ? ' error' : ''}${note.leaving === true ? ' leaving' : ''}`}
           role="status"
-          style={anchor === null ? { position: 'fixed', right: 16, bottom: 96 } : { position: 'fixed', left: anchor.left, bottom: anchor.bottom, width: anchor.width }}
         >
-          {note.text}
+          <span className="ft-send-note-dot" aria-hidden="true" />
+          <span className="ft-send-note-text">{note.text}</span>
           {note.previous === undefined ? null : (
             <button
               type="button"
