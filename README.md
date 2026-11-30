@@ -298,6 +298,16 @@ delegateGuidance: ''   # 空 = 不提示；默认给一句「多步工具/长检
 
 每次出站会记一条 `feishu.outbound` 日志（transport / kind / hasTable / chars / 目标 id），排查时按 `hasTable` 过滤即可。
 
+出站还有一条 `feishu.layout` 日志，只报告不拦截：
+
+| 规则 | 触发 |
+| --- | --- |
+| `too-long` | 整条超过 300 字 |
+| `unbroken-paragraph` | 某段超过 120 字且没有分段（围栏内的内容不算） |
+| `tiny-code-block` | 代码块只包了 3 行以内的内容 |
+
+按 `feishu.layout` 过滤即可统计「模型有没有遵守排版要求」。
+
 ## 让机器人读群、发群
 
 两个工具，都只对**本会话已绑定的群**生效：

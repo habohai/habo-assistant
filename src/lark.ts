@@ -15,6 +15,7 @@
 import { decideReply } from './format/decide.js'
 import { flattenTables, normalizeMentions, sanitizeForPost } from './format/sanitize.js'
 import { hasTable } from './format/table.js'
+import { lintLayout } from './format/lint.js'
 import type { Logger, SubprocessLike, SubprocessOutcome } from './types.js'
 
 const OUTPUT_LIMIT_BYTES = 256 * 1024
@@ -588,6 +589,20 @@ export class LarkCli {
   }
 
   /** Send a reply: post for supported Markdown, plain text otherwise. */
+  /** Report layout violations without ever blocking or rewriting the message. */
+  private reportLayout(text: string, target: { transport: string; id: string }): void {
+    const violations = lintLayout(text)
+    if (violations.length === 0) return
+    this.logger?.info(JSON.stringify({
+      event: 'feishu.layout',
+      transport: target.transport,
+      target: target.id,
+      chars: text.length,
+      violations: violations.map(violation => violation.rule),
+      detail: violations.map(violation => violation.detail).join(';'),
+    }))
+  }
+
   async replyFormatted(messageId: string, text: string, { inThread = false, keySuffix = '0' }: { inThread?: boolean; keySuffix?: string } = {}): Promise<string | undefined> {
     // Feishu's post renderer draws Markdown tables correctly; the card table
     // element truncated cells in narrow cards, so tables stay in post.
@@ -607,6 +622,7 @@ export class LarkCli {
       chars: text.length,
       messageId,
     }))
+    this.reportLayout(text, { transport: 'reply', id: messageId })
     const args = (kind: 'text' | 'post'): string[] => [
       'im', '+messages-reply',
       '--message-id', messageId,
@@ -657,6 +673,7 @@ export class LarkCli {
       chars: text.length,
       messageId,
     }))
+    this.reportLayout(text, { transport: 'edit', id: messageId })
     await this.run([
       'im', '+messages-edit',
       '--message-id', messageId,
@@ -700,6 +717,7 @@ export class LarkCli {
       chars: text.length,
       chatId,
     }))
+    this.reportLayout(text, { transport: 'send', id: chatId })
     const args = (kind: 'text' | 'post'): string[] => [
       'im', '+messages-send',
       '--chat-id', chatId,

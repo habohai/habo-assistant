@@ -121,7 +121,7 @@ test('an accepted message gets an immediate placeholder that becomes the answer'
     // The answer replaced the placeholder instead of adding another message.
     assert.equal(replies.length, 1)
 
-    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 机器人:飞书机器人 | 机器人ID:飞书机器人 | 群内已绑定机器人:飞书机器人 | 回复要求:使用中文回答。保持简洁、有条理：先给结论，再列必要要点；不要冗长客套，不要重复问题；不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。表格控制在 5 列以内、单元格不超过 20 字，否则改用列表。 | 委派指引:需要多步工具调用、长时间检索或大范围分析时，用 subagent 工具委派；它看不到本群上下文，prompt 要写全任务 | 提问人:ou_1]\n帮我看下构建为什么失败')
+    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 机器人:飞书机器人 | 机器人ID:飞书机器人 | 群内已绑定机器人:飞书机器人 | 回复要求:使用中文回答，面向群里的真人阅读。 结构：第一行给结论；要点用 3~5 条分点，每条一行；需要对方动作时单独一段编号列出。 长度：单条不超过 300 字；超过 120 字必须空行分段，禁止一整段铺满。 格式：可用加粗、行内代码（版本号/标识符）、表格（≤5 列、单元格 ≤20 字）。 禁止：用代码块包裹 3 行以内的状态；粘贴原始命令或日志全文；重复提问原话；不要冗长客套。 不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。 | 委派指引:需要多步工具调用、长时间检索或大范围分析时，用 subagent 工具委派；它看不到本群上下文，prompt 要写全任务 | 提问人:ou_1]\n帮我看下构建为什么失败')
     assert.equal(bot.metrics.snapshot().counts.jobsSucceeded, 1)
   } finally {
     await bot.dispose()
@@ -906,3 +906,23 @@ test('sendToChat posts when the session owns the conversation', async () => {
   }
 })
 
+
+test('a layout violation is logged without blocking the reply', async () => {
+  const { bot, stateDir, stopped } = await createBot()
+  try {
+    const logs = []
+    bot.cli.logger = { info: line => logs.push(line), warn: () => {}, error: () => {}, debug: () => {} }
+    const long = '这是一句没有任何分段的长说明。'.repeat(25)
+    await bot.cli.reply('om_1', long).catch(() => {})
+    const layout = logs.find(line => line.includes('feishu.layout'))
+    assert.ok(layout, 'the violation must be reported')
+    const parsed = JSON.parse(layout)
+    assert.equal(parsed.transport, 'reply')
+    assert.ok(parsed.violations.includes('too-long'))
+    assert.ok(parsed.violations.includes('unbroken-paragraph'))
+    await new Promise(resolve => setTimeout(resolve, 40))
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})

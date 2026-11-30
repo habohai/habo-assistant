@@ -628,9 +628,13 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
     // something the user can do in Feishu directly.
     if (typeof inputActions.submit === 'function') {
       const previous = draft
+      // "一段" used to appear here literally, and the model obeyed it: the group
+      // then received one unbroken 400-character block. Ask for a group message,
+      // not for a paragraph.
+      const shape = '整理成一条适合群成员阅读的消息：第一行结论，要点分 3~5 条，单条不超过 300 字，超过 120 字要空行分段，不要用代码块包裹短内容'
       const instruction = wantsDraft
-        ? `把下面这段内容校对、整理成一段可以直接发群里的消息，用 feishu_send_to_chat 发到飞书群「${target.label}」：\n\n${previous}`
-        : `把上面那条回答整理成一段可以直接发群里的消息，用 feishu_send_to_chat 发到飞书群「${target.label}」。`
+        ? `把下面这段内容校对后，${shape}，用 feishu_send_to_chat 发到飞书群「${target.label}」：\n\n${previous}`
+        : `把上面那条回答${shape}，用 feishu_send_to_chat 发到飞书群「${target.label}」。`
       inputActions.setDraft(instruction)
       window.setTimeout(() => {
         inputActions.submit?.()

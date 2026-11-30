@@ -134,7 +134,17 @@ export interface Config {
 export const DEFAULTS = {
   timeoutMs: 10 * 60 * 1000,
   maxReplyChars: 3500,
-  replyGuidelines: '使用中文回答。保持简洁、有条理：先给结论，再列必要要点；不要冗长客套，不要重复问题；不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。表格控制在 5 列以内、单元格不超过 20 字，否则改用列表。',
+  replyGuidelines: [
+    '使用中文回答，面向群里的真人阅读。',
+    // Shape first: a reply that cannot be skimmed is not read at all.
+    '结构：第一行给结论；要点用 3~5 条分点，每条一行；需要对方动作时单独一段编号列出。',
+    '长度：单条不超过 300 字；超过 120 字必须空行分段，禁止一整段铺满。',
+    '格式：可用加粗、行内代码（版本号/标识符）、表格（≤5 列、单元格 ≤20 字）。',
+    // The code fence becomes a tall dark block in Feishu; three status lines do not
+    // deserve one.
+    '禁止：用代码块包裹 3 行以内的状态；粘贴原始命令或日志全文；重复提问原话；不要冗长客套。',
+    '不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。',
+  ].join(' '),
   maxConcurrent: 4,
   maxQueue: 20,
   cliTimeoutMs: 15_000,
@@ -211,7 +221,7 @@ export function normalizeConfig(raw: unknown): Config {
       : integer('requestTrustMs', 30 * 60 * 1000, 60_000, 24 * 60 * 60 * 1000),
     timeoutMs: integer('timeoutMs', DEFAULTS.timeoutMs, 5_000, 60 * 60 * 1000),
     maxReplyChars: integer('maxReplyChars', DEFAULTS.maxReplyChars, 200, 50_000),
-    replyGuidelines: string('replyGuidelines', DEFAULTS.replyGuidelines).slice(0, 600),
+    replyGuidelines: string('replyGuidelines', DEFAULTS.replyGuidelines).slice(0, 1200),
     maxConcurrent: integer('maxConcurrent', DEFAULTS.maxConcurrent, 1, 32),
     maxQueue: integer('maxQueue', DEFAULTS.maxQueue, 1, 500),
     cliTimeoutMs: integer('cliTimeoutMs', DEFAULTS.cliTimeoutMs, 1_000, 120_000),

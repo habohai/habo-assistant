@@ -65,6 +65,7 @@ export { BindingRegistry } from './src/binding-registry.js'
 export { ChatDirectory } from './src/chat-directory.js'
 export { MUTATING_TOOLS, READ_ONLY_TOOLS, describeToolCall, isMutatingTool } from './src/action.js'
 export { chooseTransport, decideReply, hasMarkdownTable, markdownMarkers } from './src/format/decide.js'
+export { lintLayout } from './src/format/lint.js'
 export { hasTable } from './src/format/table.js'
 export { flattenTables, normalizeMentions, sanitizeForPost } from './src/format/sanitize.js'
 export { ACK_FALLBACK, ACK_POOL, pickAckReaction } from './src/format/reaction.js'
@@ -2623,7 +2624,7 @@ export async function apply(ctx: HostContext, config: unknown): Promise<void> {
 function registerSendTool(ctx: HostContext, bot: BotHost): void {
   ctx.effect(() => ctx.tools.register({
     name: 'feishu_send_to_chat',
-    description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user asks you to say something to that group, or to ask the people there a question. The chat can be given by name (as shown in the conversation info panel) or by id.',
+    description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user asks you to say something to that group, or to ask the people there a question. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block.',
     parameters: {
       chat: {
         type: 'string',
@@ -2633,7 +2634,7 @@ function registerSendTool(ctx: HostContext, bot: BotHost): void {
       text: {
         type: 'string',
         required: true,
-        description: 'The message body to post. Write it as the final wording; do not include tool receipts or message ids.',
+        description: 'The message body to post. Write it as the final wording for a group of people: conclusion first, short bullets, no tool receipts, no message ids, no raw logs.',
       },
     },
     output: {
