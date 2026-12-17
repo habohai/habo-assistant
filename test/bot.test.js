@@ -121,7 +121,7 @@ test('an accepted message gets an immediate placeholder that becomes the answer'
     // The answer replaced the placeholder instead of adding another message.
     assert.equal(replies.length, 1)
 
-    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 机器人:飞书机器人 | 机器人ID:飞书机器人 | 群内已绑定机器人:飞书机器人 | 回复要求:使用中文回答，面向群里的真人阅读。 结构：第一行给结论；要点用 3~5 条分点，每条一行；需要对方动作时单独一段编号列出。 长度：单条不超过 300 字；超过 120 字必须空行分段，禁止一整段铺满。 格式：可用加粗、行内代码（版本号/标识符）、表格（≤5 列、单元格 ≤20 字）。 禁止：用代码块包裹 3 行以内的状态；粘贴原始命令或日志全文；重复提问原话；不要冗长客套。 不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。 | 委派指引:需要多步工具调用、长时间检索或大范围分析时，用 subagent 工具委派；它看不到本群上下文，prompt 要写全任务 | 提问人:ou_1]\n帮我看下构建为什么失败')
+    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 机器人:飞书机器人 | 机器人ID:飞书机器人 | 群内已绑定机器人:飞书机器人 | 回复要求:使用中文回答，面向群里的真人阅读。 结构：第一行给结论；要点用 3~5 条分点，每条一行；需要对方动作时单独一段编号列出。 长度：单条不超过 300 字；超过 120 字必须空行分段，禁止一整段铺满。 格式：可用加粗、行内代码（版本号/标识符）、表格（≤5 列、单元格 ≤20 字）。 禁止：用代码块包裹 3 行以内的状态；粘贴原始命令或日志全文；重复提问原话；不要冗长客套。 不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。 | 委派指引:需要多步工具调用、长时间检索或大范围分析时，用 subagent 工具委派；它看不到本群上下文，prompt 要写全任务 | 回复方式:你的最终回答会自动发回本群，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍 | 提问人:ou_1]\n帮我看下构建为什么失败')
     assert.equal(bot.metrics.snapshot().counts.jobsSucceeded, 1)
   } finally {
     await bot.dispose()

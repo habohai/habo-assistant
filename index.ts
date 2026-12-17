@@ -2164,7 +2164,11 @@ export class FeishuBot {
       const peers = this.registry.peersForChat(event.chatId)
       const peerNames = peers.map(id => this.botNames.get(id) ?? id)
       const delegation = this.config.delegateGuidance === '' ? '' : ` | 委派指引:${this.config.delegateGuidance}`
-      const botTag = `机器人:${this.config.botName} | 机器人ID:${this.config.botId}${peers.length === 0 ? '' : ` | 群内已绑定机器人:${peerNames.join('、')}`}${this.config.replyGuidelines === '' ? '' : ` | 回复要求:${this.config.replyGuidelines}`}${delegation}`
+      // Without this the model treats the Feishu question as something it must
+      // post back itself, calls feishu_send_to_chat, and the bridge then delivers
+      // its final answer too — the group gets the same reply twice.
+      const delivery = ' | 回复方式:你的最终回答会自动发回本群，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍'
+      const botTag = `机器人:${this.config.botName} | 机器人ID:${this.config.botId}${peers.length === 0 ? '' : ` | 群内已绑定机器人:${peerNames.join('、')}`}${this.config.replyGuidelines === '' ? '' : ` | 回复要求:${this.config.replyGuidelines}`}${delegation}${delivery}`
       const header = groupName === undefined || groupName === ''
         ? `[飞书群:${event.chatId} | ${botTag} | 提问人:${asker}]\n${text}`
         : `[飞书群:${groupName} | 群ID:${event.chatId} | ${botTag} | 提问人:${asker}]\n${text}`
@@ -2683,7 +2687,7 @@ export async function apply(ctx: HostContext, config: unknown): Promise<void> {
 function registerSendTool(ctx: HostContext, bot: BotHost): void {
   ctx.effect(() => ctx.tools.register({
     name: 'feishu_send_to_chat',
-    description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user asks you to say something to that group, or to ask the people there a question. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block.',
+    description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user explicitly asks you to say something to that group, or to ask the people there a question. Do NOT use it to answer a question that has just been sent to you from a Feishu group — your final reply is delivered to that group automatically, so calling this would post the answer twice. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block.',
     parameters: {
       chat: {
         type: 'string',
