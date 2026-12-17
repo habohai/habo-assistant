@@ -1,6 +1,6 @@
 import type * as ReactNS from 'react'
 import { createSessionInfoPlugin } from './client-session.js'
-import { FEISHU_API, sessionDisplayTitle, useFeishuConnection } from './client-shared.js'
+import { FEISHU_API, FEISHU_EVENTS, sessionDisplayTitle, useFeishuConnection } from './client-shared.js'
 
 declare global {
   namespace JSX {
@@ -252,7 +252,7 @@ function makeBody(openSession: (id: string) => void, refresh: () => Promise<void
         .ft-conn { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 10px; line-height: 14px; white-space: nowrap; }
         .ft-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); }
         .ft-conn.ready .ft-live-dot { background: var(--dsw-alias-state-business-primary, #3370FF); animation: ft-breathe 7.2s ease-in-out infinite; }
-        .ft-conn.connecting .ft-live-dot { background: var(--dsw-alias-state-warning-primary, #D97706); animation: ft-live 1.6s ease-in-out infinite; }
+        .ft-conn.connecting .ft-live-dot { background: var(--dsw-alias-state-warn-primary, #D97706); animation: ft-live 1.6s ease-in-out infinite; }
         .ft-conn.offline .ft-live-dot { background: var(--dsw-alias-state-error-primary, #E5484D); }
         @keyframes ft-live { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
         @keyframes ft-breathe { 0%, 100% { opacity: .78; } 50% { opacity: 1; } }
@@ -266,7 +266,7 @@ function makeBody(openSession: (id: string) => void, refresh: () => Promise<void
 .ft-tab-title svg { flex: none; }
 .ft-status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dsw-alias-state-success-primary, #16A34A); }
         .ft-status-dot.running { background: var(--dsw-alias-state-business-primary, #3370FF); animation: ft-dot-breathe 3.4s ease-in-out infinite; }
-        .ft-status-dot.approval { background: var(--dsw-alias-state-warning-primary, #D97706); }
+        .ft-status-dot.approval { background: var(--dsw-alias-state-warn-primary, #D97706); }
         @keyframes ft-dot-breathe { 0%, 100% { opacity: .55; transform: scale(.9); } 50% { opacity: 1; transform: scale(1.08); } }
         @media (prefers-reduced-motion: reduce) { .ft-status-dot.running { animation: none; } }
         .ft-pulse { animation: ft-pulse 1.5s ease-in-out infinite; }
@@ -277,7 +277,7 @@ function makeBody(openSession: (id: string) => void, refresh: () => Promise<void
         .ft-title { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 500; line-height: 17px; }
         .ft-state { flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 10px; line-height: 14px; white-space: nowrap; }
         .ft-state.running { color: var(--dsw-alias-state-business-primary, #3370FF); }
-        .ft-state.approval { color: var(--dsw-alias-state-warning-primary, #D97706); }
+        .ft-state.approval { color: var(--dsw-alias-state-warn-primary, #D97706); }
         .ft-subject { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 15px; }
         .ft-time { flex: 0 0 auto; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 10px; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .ft-meta { display: flex; align-items: center; gap: 6px; margin-top: 1px; color: var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary)); font-size: 10px; line-height: 14px; }
@@ -392,16 +392,16 @@ interface SendToGroupProps {
 const COMPOSER_CSS = `
 .ft-composer-send { position: relative; display: inline-flex; align-items: center; }
 .ft-send-button { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary, #8A8F98); cursor: pointer; transition: background .12s ease, color .12s ease; }
-.ft-send-button:hover:not(:disabled), .ft-send-button.open { background: var(--dsw-alias-bg-secondary, rgba(0,0,0,.06)); color: var(--dsw-alias-state-business-primary, #3370FF); }
+.ft-send-button:hover:not(:disabled), .ft-send-button.open { background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.06)); color: var(--dsw-alias-state-business-primary, #3370FF); }
 .ft-send-button:disabled { opacity: .38; cursor: default; }
-.ft-send-menu { position: fixed; z-index: 60; width: 340px; max-width: min(380px, 84vw); max-height: min(420px, 60vh); overflow: auto; padding: 6px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-secondary, rgba(0,0,0,.08)); background: var(--dsw-alias-bg-elevated, #fff); box-shadow: 0 12px 36px rgba(15,23,42,.16); }
+.ft-send-menu { position: fixed; z-index: 60; width: 340px; max-width: min(380px, 84vw); max-height: min(420px, 60vh); overflow: auto; padding: 6px; border-radius: 12px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08)); background: var(--dsw-alias-bg-layer-2, #fff); box-shadow: 0 12px 36px rgba(15,23,42,.16); }
 .ft-send-menu-head { padding: 4px 8px 8px; }
 .ft-send-menu-title { font-size: 11px; line-height: 15px; color: var(--dsw-alias-label-tertiary, #8A8F98); }
 /* Row: the name owns the full width; actions float above it on hover, so a long
    group name is never squeezed by controls that are not even visible. */
 .ft-send-menu-row { position: relative; display: flex; align-items: center; border-radius: 8px; }
-.ft-send-menu-row:hover { background: var(--dsw-alias-bg-secondary, rgba(0,0,0,.05)); }
-.ft-send-menu-row:focus-within { background: var(--dsw-alias-bg-secondary, rgba(0,0,0,.05)); }
+.ft-send-menu-row:hover { background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.05)); }
+.ft-send-menu-row:focus-within { background: var(--dsw-alias-interactive-bg-hover, rgba(0,0,0,.05)); }
 .ft-send-name { display: block; overflow: hidden; white-space: nowrap; }
 .ft-send-name-inner { display: inline-block; white-space: nowrap; will-change: transform; }
 .ft-send-name.scrollable:hover .ft-send-name-inner { animation-name: ft-send-marquee; animation-timing-function: linear; animation-iteration-count: infinite; animation-direction: alternate; }
@@ -411,10 +411,10 @@ const COMPOSER_CSS = `
 .ft-send-menu-item:hover { background: transparent; }
 .ft-send-row-actions { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; padding-left: 18px; opacity: 0; pointer-events: none; transition: opacity .12s ease; }
 .ft-send-menu-row:hover .ft-send-row-actions, .ft-send-menu-row:focus-within .ft-send-row-actions { opacity: 1; pointer-events: auto; }
-.ft-send-row-icon { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-elevated, #fff); box-shadow: 0 1px 3px rgba(15,23,42,.12); font-size: 12px; line-height: 22px; color: var(--dsw-alias-label-secondary, #4B5563); cursor: pointer; }
+.ft-send-row-icon { display: inline-flex; align-items: center; justify-content: center; height: 24px; padding: 0 9px; border: 0; border-radius: 6px; background: var(--dsw-alias-bg-layer-2, #fff); box-shadow: 0 1px 3px rgba(15,23,42,.12); font-size: 12px; line-height: 22px; color: var(--dsw-alias-label-secondary, #4B5563); cursor: pointer; }
 .ft-send-row-icon:hover { color: var(--dsw-alias-state-business-primary, #3370FF); }
 .ft-send-row-icon.read:hover { color: var(--dsw-alias-state-success-primary, #16A34A); }
-.ft-send-note { position: fixed; top: 16px; left: 50%; z-index: 1100; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 48px)); padding: 10px 14px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-bg-elevated, #fff); color: var(--dsw-alias-label-primary, #1F2329); font-size: 14px; line-height: 22px; border: 1px solid var(--dsw-alias-border-secondary, rgba(0,0,0,.08)); box-shadow: var(--dsw-shadow-lv3, 0 8px 24px rgba(15,23,42,.16)); transform: translate(-50%); animation: ft-toast-in .16s ease-out; }
+.ft-send-note { position: fixed; top: 16px; left: 50%; z-index: 1100; display: flex; align-items: center; gap: 10px; width: max-content; max-width: min(560px, calc(100vw - 48px)); padding: 10px 14px; border-radius: var(--dsw-radius-lg, 16px); background: var(--dsw-alias-bg-layer-2, #fff); color: var(--dsw-alias-label-primary, #1F2329); font-size: 14px; line-height: 22px; border: 1px solid var(--dsw-alias-border-l2, rgba(0,0,0,.08)); box-shadow: var(--dsw-shadow-lv3, 0 8px 24px rgba(15,23,42,.16)); transform: translate(-50%); animation: ft-toast-in .16s ease-out; }
 .ft-send-note.leaving { animation: ft-toast-fade .2s ease forwards; }
 .ft-send-note-icon { display: grid; place-items: center; flex: none; color: var(--dsw-alias-state-success-primary, #16A34A); }
 .ft-send-note.error .ft-send-note-icon { color: var(--dsw-alias-state-warn-label, #D97706); }
@@ -533,6 +533,8 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
   const draft = String(useInput(state => state.draft) ?? '')
   const attachments = Number((useInput(state => (state.attachmentIds?.length ?? 0)) as number) ?? 0)
   const [targets, setTargets] = React.useState<SendTarget[] | null>(null)
+  /** Bumped by the bindings SSE event so a freshly bound group shows up at once. */
+  const [bindingsNonce, setBindingsNonce] = React.useState(0)
   const [open, setOpen] = React.useState(false)
   const [busy, setBusy] = React.useState(false)
 
@@ -597,8 +599,18 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
     }
   }, [open, measureAnchor])
 
-  // Load the bound conversations once per session; the menu is only useful when
-  // this Session actually owns a group.
+  // The bridge broadcasts bindings changes over SSE; without this the menu kept
+  // the list from the previous mount until the session was switched.
+  React.useEffect(() => {
+    if (typeof EventSource === 'undefined') return undefined
+    const source = new EventSource(FEISHU_EVENTS)
+    const onChange = (): void => setBindingsNonce(value => value + 1)
+    source.addEventListener('bindings', onChange)
+    return () => source.close()
+  }, [])
+
+  // Load the bound conversations per session (and again on every bindings event);
+  // the menu is only useful when this Session actually owns a group.
   React.useEffect(() => {
     let alive = true
     setTargets(null)
@@ -627,7 +639,7 @@ function SendToGroup(props: SendToGroupProps): ReactNS.ReactElement | null {
         if (alive) setTargets([])
       })
     return () => { alive = false }
-  }, [sessionId])
+  }, [sessionId, bindingsNonce])
 
   React.useEffect(() => {
     if (note === null || note.leaving === true) return
