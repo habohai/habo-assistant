@@ -947,3 +947,22 @@ test('the newest send is remembered so it can be recalled', async () => {
     await rm(stateDir, { recursive: true, force: true })
   }
 })
+
+test('a known p2p chat is offered by availableChats for the binding dialog', async () => {
+  const { bot, stateDir } = await createBot()
+  try {
+    // Feishu's +chat-list only returns groups; a DM with the bot never appears.
+    bot.cli.listChats = async () => []
+    bot.cli.peerName = async () => '海振国'
+    await bot.allowChat('oc_p2p', 'p2p')
+    const chats = await bot.availableChats()
+    const p2p = chats.find(chat => chat.chatId === 'oc_p2p')
+    assert.ok(p2p, 'the known private chat must be listed')
+    assert.equal(p2p.name, '海振国')
+    assert.equal(p2p.botMember, true)
+    assert.equal(p2p.allowed, true)
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})

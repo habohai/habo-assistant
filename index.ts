@@ -1459,11 +1459,28 @@ export class FeishuBot {
   async availableChats(force = false): Promise<Array<{ chatId: string; name: string; botMember: boolean; allowed: boolean; bound: boolean }>> {
     const bound = new Set(this.registry.entries().filter(([key]) => this.registry.hasGrant(key)).map(([key]) => key.split('::')[0]))
     const chats = await this.cli.listChats(force)
-    return chats.map(chat => ({
+    const listed = chats.map(chat => ({
       ...chat,
       allowed: this.isAllowedChat(chat.chatId),
       bound: bound.has(chat.chatId),
     }))
+    // Feishu's chat list only returns groups: a 1:1 chat with the bot never
+    // shows up there, so add the p2p chats this bot has already seen (the user
+    // messaged it) — otherwise the binding dialog can never offer "私聊".
+    const known = new Set(listed.map(chat => chat.chatId))
+    const p2p: Array<{ chatId: string; name: string; botMember: boolean; allowed: boolean; bound: boolean }> = []
+    for (const [chatId] of this.chats.entries()) {
+      if (known.has(chatId) || this.chats.kind(chatId) !== 'p2p') continue
+      const name = (await this.cli.peerName(chatId).catch(() => undefined)) ?? '与机器人的私聊'
+      p2p.push({
+        chatId,
+        name,
+        botMember: true,
+        allowed: this.isAllowedChat(chatId),
+        bound: bound.has(chatId),
+      })
+    }
+    return [...listed, ...p2p]
   }
 
   /** Bind a group to an existing Session from the Web UI. */
