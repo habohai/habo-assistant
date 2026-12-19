@@ -2012,9 +2012,15 @@ export class FeishuBot {
     }
   }
 
-  /** Rename an existing p2p Session from its peer + bot identity. */
+  /**
+   * Keep the title of a p2p Session this bridge created in sync with its peer.
+   *
+   * Only sessions we named ourselves are touched: an existing Session bound to a
+   * private chat keeps the name its owner gave it.
+   */
   private async refreshPrivateTitle(sessionId: string, chatId: string): Promise<void> {
     if (this.manualPrivateTitles.has(sessionId)) return
+    if (this.privateTitles.get(sessionId) === undefined) return
     const peer = await this.cli.peerName(chatId)
     const title = privateSessionTitle(peer ?? '', this.config.botName)
     if (this.privateTitles.get(sessionId) === title) return

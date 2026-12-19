@@ -966,3 +966,22 @@ test('a known p2p chat is offered by availableChats for the binding dialog', asy
     await rm(stateDir, { recursive: true, force: true })
   }
 })
+
+test('a bound existing p2p session keeps the name its owner gave it', async () => {
+  const { bot, stateDir } = await createBot()
+  try {
+    const renames = []
+    bot.ctx.sessionController.rename = async args => { renames.push(args); return {} }
+    bot.cli.chatInfo = async chatId => ({ chatId, name: 'existing', botMember: true })
+    bot.cli.peerName = async () => '海振国'
+    await bot.allowChat('oc_p2p', 'p2p')
+    await bot.bindChat('oc_p2p', 'existing-session', 'manual')
+    const event = { chatId: 'oc_p2p', chatType: 'p2p', messageId: 'om_p2p', threadId: '', rootId: '', threadKey: '', senderType: 'user', senderId: 'ou_1', messageType: 'text', mentions: [], content: 'hi' }
+    await bot.ensureSession('oc_p2p', event, 'hi')
+    await new Promise(resolve => setTimeout(resolve, 30))
+    assert.equal(renames.length, 0, 'an existing session must not be renamed')
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
