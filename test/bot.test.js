@@ -985,3 +985,39 @@ test('a bound existing p2p session keeps the name its owner gave it', async () =
     await rm(stateDir, { recursive: true, force: true })
   }
 })
+
+test('a private chat prompt is marked as 私聊, not as a group', async () => {
+  const { bot, stateDir, prompts } = await createBot()
+  try {
+    bot.cli.peerName = async () => '海振国'
+    const event = { chatId: 'oc_p2p', chatType: 'p2p', messageId: 'om_p', threadId: '', rootId: '', threadKey: '', senderType: 'user', senderId: 'ou_1', messageType: 'text', mentions: [], content: 'hi' }
+    const pending = bot.promptAndCollect('ses_1', 'hi', event)
+    await waitFor(() => prompts.length === 1)
+    const text = prompts[0].content[0].text
+    assert.match(text, /^\[飞书私聊:海振国 \| 私聊ID:oc_p2p \| /)
+    assert.equal(text.includes('群内已绑定机器人'), false)
+    assert.ok(text.includes('发回这条私聊'), 'the delivery note must not say 本群')
+    finishTurn(bot, 'ok')
+    await pending
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
+
+test('a topic prompt names the topic so it is not read as the group main chat', async () => {
+  const { bot, stateDir, prompts } = await createBot({}, { routing: 'topic' })
+  try {
+    bot.cli.listChats = async () => [{ chatId: 'oc_1', name: '测试群', botMember: true }]
+    const event = { chatId: 'oc_1', chatType: 'group', messageId: 'om_t', threadId: 'omt_topic', rootId: '', threadKey: 'omt_topic', senderType: 'user', senderId: 'ou_1', messageType: 'text', mentions: [], content: 'hi' }
+    const pending = bot.promptAndCollect('ses_1', 'hi', event)
+    await waitFor(() => prompts.length === 1)
+    const text = prompts[0].content[0].text
+    assert.match(text, /^\[飞书群话题:测试群 \| 群ID:oc_1 \| 话题ID:omt_topic \| /)
+    finishTurn(bot, 'ok')
+    await pending
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})

@@ -173,7 +173,7 @@ export class FeishuBot {
   /** sessionId -> chatId, so an approval can be asked in the right chat. */
   private readonly sessionChats: Map<string, Set<string>>
   /** Latest trigger context per session, so approvals can stay in its topic. */
-  private readonly sessionContexts: Map<string, { chatId: string; threadId: string; messageId: string; senderId: string }>
+  private readonly sessionContexts: Map<string, { chatId: string; threadId: string; messageId: string; senderId: string; chatType: string }>
   /** chatId -> pending approval entry (at most one per chat). */
   readonly approvals: Map<string, ApprovalEntry>
   /** Filled by the startup probe: only newer lark-cli builds can edit a sent message. */
@@ -793,8 +793,8 @@ export class FeishuBot {
         threadId: typeof event.threadId === 'string' ? event.threadId : '',
       },
       request: {
-        reason: `群成员 <at user_id="${event.senderId}"></at> 请求：${truncate(text, 200)}`,
-        displayReason: `群成员请求：${truncate(text, 200)}`,
+        reason: `${event.chatType === 'p2p' ? '私聊' : '群成员'} <at user_id="${event.senderId}"></at> 请求：${truncate(text, 200)}`,
+        displayReason: `${event.chatType === 'p2p' ? '私聊' : '群成员'}请求：${truncate(text, 200)}`,
       },
     })
     if (allowed !== 'allowed-once') {
@@ -1168,7 +1168,7 @@ export class FeishuBot {
     const what = describeToolCall(name, call?.arguments)
     return {
       kind: 'ask',
-      reason: `群成员请求执行 ${what}`,
+      reason: `${context.chatType === 'p2p' ? '私聊' : '群成员'}请求执行 ${what}`,
       displayReason: { en: `Group member requests: ${what}` },
     }
   }
@@ -1655,7 +1655,7 @@ export class FeishuBot {
     let sessionId
     try {
       sessionId = await this.ensureSession(key, event, text)
-      this.sessionContexts.set(sessionId, { chatId: event.chatId, threadId: typeof event.threadId === 'string' ? event.threadId : '', messageId: event.messageId, senderId: event.senderId })
+      this.sessionContexts.set(sessionId, { chatId: event.chatId, threadId: typeof event.threadId === 'string' ? event.threadId : '', messageId: event.messageId, senderId: event.senderId, chatType: event.chatType })
     } catch (error) {
       this.metrics.inc('jobsFailed')
       this.ctx.logger.error(`feishu-bot: cannot open session for ${key}: ${String(error)}`)
@@ -2157,6 +2157,13 @@ export class FeishuBot {
   async promptAndCollect(sessionId: string, text: string, event: FeishuEvent): Promise<string> {
     const groupName = await this.chatName(event.chatId)
     const asker = event.senderId === '' ? 'unknown' : await this.senderLabel(event)
+    // A group main conversation, a topic and a private chat are three different
+    // places to speak in. Without saying which one this is, the model answers a
+    // DM with group wording ("本群", "各位").
+    const isPrivate = event.chatType === 'p2p'
+    const threadId = typeof event.threadId === 'string' ? event.threadId : ''
+    const isTopic = !isPrivate && this.routing === 'topic' && threadId !== ''
+    const peer = isPrivate ? await this.cli.peerName(event.chatId).catch(() => undefined) : undefined
     return new Promise<string>((resolve, reject) => {
       const pending: PendingTurn = {
         chatId: event.chatId,
@@ -2190,11 +2197,21 @@ export class FeishuBot {
       // Without this the model treats the Feishu question as something it must
       // post back itself, calls feishu_send_to_chat, and the bridge then delivers
       // its final answer too — the group gets the same reply twice.
-      const delivery = ' | 回复方式:你的最终回答会自动发回本群，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍'
-      const botTag = `机器人:${this.config.botName} | 机器人ID:${this.config.botId}${peers.length === 0 ? '' : ` | 群内已绑定机器人:${peerNames.join('、')}`}${this.config.replyGuidelines === '' ? '' : ` | 回复要求:${this.config.replyGuidelines}`}${delegation}${delivery}`
-      const header = groupName === undefined || groupName === ''
-        ? `[飞书群:${event.chatId} | ${botTag} | 提问人:${asker}]\n${text}`
-        : `[飞书群:${groupName} | 群ID:${event.chatId} | ${botTag} | 提问人:${asker}]\n${text}`
+      const backTo = isPrivate ? '这条私聊' : isTopic ? '这个话题' : '本群'
+      const delivery = ` | 回复方式:你的最终回答会自动发回${backTo}，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍`
+      // "群里已绑定机器人" only means something in a group.
+      const peerTag = isPrivate || peers.length === 0 ? '' : ` | 群内已绑定机器人:${peerNames.join('、')}`
+      // The reply guidelines were written for groups; say once that this is not one.
+      const scene = isPrivate ? ' | 场景:一对一的飞书私聊（不是群聊），不要用「各位」「群里」这类措辞' : ''
+      const botTag = `机器人:${this.config.botName} | 机器人ID:${this.config.botId}${peerTag}${this.config.replyGuidelines === '' ? '' : ` | 回复要求:${this.config.replyGuidelines}`}${scene}${delegation}${delivery}`
+      const scope = isPrivate
+        ? `飞书私聊:${peer === undefined || peer === '' ? event.chatId : peer} | 私聊ID:${event.chatId}`
+        : isTopic
+          ? `飞书群话题:${groupName === undefined || groupName === '' ? event.chatId : groupName} | 群ID:${event.chatId} | 话题ID:${threadId}`
+          : groupName === undefined || groupName === ''
+            ? `飞书群:${event.chatId}`
+            : `飞书群:${groupName} | 群ID:${event.chatId}`
+      const header = `[${scope} | ${botTag} | 提问人:${asker}]\n${text}`
       this.ctx.sessionController.prompt({
         requestId: randomUUID(),
         sessionId,
