@@ -1379,7 +1379,9 @@ export function createSessionInfoPlugin(React: typeof ReactNS, h: any): { inject
       const loadChats = (): void => {
         setChatsLoading(true)
         setChatsError('')
-        fetchFeishuApi<{ chats: FeishuChat[] }>(`${FEISHU_API}?action=chats`)
+        // A freshly added bot is only visible after the cached chat list expires;
+        // the dialog opens rarely, so always ask the backend to re-list.
+        fetchFeishuApi<{ chats: FeishuChat[] }>(`${FEISHU_API}?action=chats&refresh=1`)
           .then(value => { setChats(Array.isArray(value.chats) ? value.chats : []) })
           .catch(reason => {
             setChats([])
