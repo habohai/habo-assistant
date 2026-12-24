@@ -1637,11 +1637,15 @@ export class FeishuBot {
     const note = entry?.kind === 'tool'
       ? (decision === 'allow' ? '✅ 已批准，继续执行。' : '已拒绝，该命令没有执行。')
       : undefined
-    this.settleApproval(
+    const settled = this.settleApproval(
       event.chatId,
       decision === 'allow' ? 'allowed-once' : 'rejected',
       note,
     )
+    // Once work resumes after an "同意", the emoji is the only immediate sign
+    // that the bot picked it up: the answer may take a while, and the
+    // placeholder message is gone.
+    if (decision === 'allow' && settled) this.acknowledge(event)
     return true
   }
 

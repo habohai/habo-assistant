@@ -1021,3 +1021,21 @@ test('a topic prompt names the topic so it is not read as the group main chat', 
     await rm(stateDir, { recursive: true, force: true })
   }
 })
+
+test('approving a waiting request reacts on the approval message', async () => {
+  const { bot, stateDir, spawned } = await createBot()
+  try {
+    const pending = bot.askFeishuApproval({ chatId: 'oc_1', sessionId: 'ses_1', request: { reason: 'test' } })
+    await new Promise(resolve => setTimeout(resolve, 30))
+    const event = { chatId: 'oc_1', chatType: 'group', messageId: 'om_approve', threadId: '', rootId: '', threadKey: '', senderType: 'user', senderId: 'ou_1', messageType: 'text', mentions: [], content: '同意' }
+    assert.equal(bot.handleApprovalReply(event), true)
+    assert.equal(await pending, 'allowed-once')
+    await waitFor(() => spawned.some(request => request.argv.includes('reactions')))
+    const reaction = spawned.find(request => request.argv.includes('reactions'))
+    assert.match(reaction.argv[reaction.argv.indexOf('--params') + 1], /om_approve/)
+    await new Promise(resolve => setTimeout(resolve, 40))
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
