@@ -1969,12 +1969,14 @@ export class FeishuBot {
       const result = await list.call(this.ctx.sessionController, {}, signal)
       let best: { sessionId: string; at: number } | undefined
       for (const item of result.items) {
-        const raw = item.projectionValues?.feishuBotTask
+        // DSH's SessionSummary exposes the summary projection under
+        // `projections.values`; the session identity is `sessionId`.
+        const raw = item.projections?.values?.feishuBotTask
         if (raw === null || typeof raw !== 'object') continue
         const task = raw as { bot?: unknown; chatId?: unknown; updatedAt?: unknown }
         if (task.bot !== true || task.chatId !== chatId) continue
         const at = typeof task.updatedAt === 'number' ? task.updatedAt : (item.updatedAt ?? 0)
-        if (best === undefined || at > best.at) best = { sessionId: item.id, at }
+        if (best === undefined || at > best.at) best = { sessionId: item.sessionId, at }
       }
       if (candidate?.sessionId !== undefined && (best === undefined || candidate.at > best.at)) best = { sessionId: candidate.sessionId, at: candidate.at }
       this.sessionLookup.set(chatId, { at: Date.now(), ...(best === undefined ? {} : { sessionId: best.sessionId }) })

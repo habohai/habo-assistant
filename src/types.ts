@@ -29,7 +29,7 @@ export interface SessionControllerLike {
   cancel(request: { sessionId: string }): unknown
   fork(request: { sessionId: string; atSeq?: number }): Promise<{ sessionId: string }>
   resolveAgent(sessionId: string): Promise<{ agent?: { inject(message: unknown): void } }>
-  list?(request: unknown, signal: AbortSignal): Promise<{ items: Array<{ id: string; updatedAt?: number; projectionValues?: Record<string, unknown> }> }>
+  list?(request: unknown, signal: AbortSignal): Promise<{ items: Array<{ sessionId: string; updatedAt?: number; projections?: { values?: Record<string, unknown> } }> }>
   projections?(request: unknown, signal: AbortSignal): Promise<unknown>
 }
 

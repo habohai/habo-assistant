@@ -288,9 +288,9 @@ test('ensureSession reuses the most recent session that handled the chat', async
   try {
     bot.ctx.sessionController.list = async () => ({
       items: [
-        { id: 'ses_old', updatedAt: 100, projectionValues: { feishuBotTask: { bot: true, chatId: 'oc_1', updatedAt: 100 } } },
-        { id: 'ses_new', updatedAt: 200, projectionValues: { feishuBotTask: { bot: true, chatId: 'oc_1', updatedAt: 200 } } },
-        { id: 'ses_other', updatedAt: 300, projectionValues: { feishuBotTask: { bot: true, chatId: 'oc_2', updatedAt: 300 } } },
+        { sessionId: 'ses_old', updatedAt: 100, projections: { values: { feishuBotTask: { bot: true, chatId: 'oc_1', updatedAt: 100 } } } },
+        { sessionId: 'ses_new', updatedAt: 200, projections: { values: { feishuBotTask: { bot: true, chatId: 'oc_1', updatedAt: 200 } } } },
+        { sessionId: 'ses_other', updatedAt: 300, projections: { values: { feishuBotTask: { bot: true, chatId: 'oc_2', updatedAt: 300 } } } },
       ],
     })
     const event = {
