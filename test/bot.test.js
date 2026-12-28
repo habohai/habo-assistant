@@ -121,7 +121,7 @@ test('an accepted message gets an immediate placeholder that becomes the answer'
     // The answer replaced the placeholder instead of adding another message.
     assert.equal(replies.length, 1)
 
-    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 机器人:飞书机器人 | 机器人ID:飞书机器人 | 群内已绑定机器人:飞书机器人 | 回复要求:使用中文回答，面向群里的真人阅读。 结构：第一行给结论；要点用 3~5 条分点，每条一行；需要对方动作时单独一段编号列出。 长度：单条不超过 300 字；超过 120 字必须空行分段，禁止一整段铺满。 格式：可用加粗、行内代码（版本号/标识符）、表格（≤5 列、单元格 ≤20 字）。 禁止：用代码块包裹 3 行以内的状态；粘贴原始命令或日志全文；重复提问原话；不要冗长客套。 不要把工具回执（message_id、时间戳、原始命令行输出）写进回答。 | 委派指引:需要多步工具调用、长时间检索或大范围分析时，用 subagent 工具委派；它看不到本群上下文，prompt 要写全任务 | 回复方式:你的最终回答会自动发回本群，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍 | 提问人:ou_1]\n帮我看下构建为什么失败')
+    assert.equal(prompts[0].content[0].text, '[飞书群:oc_1 | 提问人:ou_1]\n帮我看下构建为什么失败')
     assert.equal(bot.metrics.snapshot().counts.jobsSucceeded, 1)
   } finally {
     await bot.dispose()
@@ -720,7 +720,13 @@ test('the stats endpoint summarises approval counters across bots', async () => 
 })
 
 
-test('the prompt tells the agent to delegate heavy work to a subagent', async () => {
+function captureSendTool(host) {
+  let tool
+  registerSendTool({ effect: fn => fn(), tools: { register(definition) { tool = definition; return () => {} } } }, host)
+  return tool
+}
+
+test('the static reply guidance lives in the send tool description, not the user message', async () => {
   const { bot, stateDir, prompts } = await createBot()
   try {
     bot.onEventLine(eventLine)
@@ -728,8 +734,14 @@ test('the prompt tells the agent to delegate heavy work to a subagent', async ()
     finishTurn(bot, '好的')
     await bot.queue.idle()
     const header = prompts[0].content[0].text
-    assert.match(header, /委派指引:/)
-    assert.match(header, /subagent/)
+    assert.match(header, /提问人:/)
+    assert.equal(header.includes('回复要求'), false)
+    assert.equal(header.includes('委派指引'), false)
+    const tool = captureSendTool(new BotHost(bot.ctx, bot.config, [bot]))
+    assert.match(tool.description, /回复要求|reply requirements/i)
+    assert.match(tool.description, /subagent/)
+    assert.match(tool.description, /飞书私聊/)
+    assert.match(tool.description, /自动发回|delivered back/)
   } finally {
     await bot.dispose()
     await rm(stateDir, { recursive: true, force: true })
@@ -737,13 +749,10 @@ test('the prompt tells the agent to delegate heavy work to a subagent', async ()
 })
 
 test('the delegation hint can be turned off', async () => {
-  const { bot, stateDir, prompts } = await createBot({}, { delegateGuidance: '' })
+  const { bot, stateDir } = await createBot({}, { delegateGuidance: '' })
   try {
-    bot.onEventLine(eventLine)
-    await waitFor(() => prompts.length === 1)
-    finishTurn(bot, '好的')
-    await bot.queue.idle()
-    assert.equal(prompts[0].content[0].text.includes('委派指引'), false)
+    const tool = captureSendTool(new BotHost(bot.ctx, bot.config, [bot]))
+    assert.equal(tool.description.includes('subagent'), false)
   } finally {
     await bot.dispose()
     await rm(stateDir, { recursive: true, force: true })
@@ -994,9 +1003,9 @@ test('a private chat prompt is marked as 私聊, not as a group', async () => {
     const pending = bot.promptAndCollect('ses_1', 'hi', event)
     await waitFor(() => prompts.length === 1)
     const text = prompts[0].content[0].text
-    assert.match(text, /^\[飞书私聊:海振国 \| 私聊ID:oc_p2p \| /)
+    assert.match(text, /^\[飞书私聊:海振国 \| 私聊ID:oc_p2p \| 提问人:/)
     assert.equal(text.includes('群内已绑定机器人'), false)
-    assert.ok(text.includes('发回这条私聊'), 'the delivery note must not say 本群')
+    assert.equal(text.includes('本群'), false)
     finishTurn(bot, 'ok')
     await pending
   } finally {
@@ -1063,6 +1072,28 @@ test('feishu_send_to_chat does not post twice while answering this chat', async 
     assert.equal(sent.deduplicated, undefined)
     assert.ok(spawned.some(request => request.argv.includes('+messages-send')))
     await new Promise(resolve => setTimeout(resolve, 40))
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
+
+
+test('plain @姓名 in the final answer becomes a real mention via the chat member list', async () => {
+  const { bot, stateDir, spawned } = await createBot()
+  try {
+    bot.cli.chatMemberNameIndex = async () => new Map([['柳雅军', 'ou_liu']])
+    const ok = await bot.deliver(
+      { chatId: 'oc_1', messageId: 'om_q1', senderId: 'ou_1', text: '', threadId: '', eventType: 'message' },
+      undefined,
+      ['@柳雅军 查了，确实异常'],
+    )
+    assert.equal(ok, true)
+    const reply = spawned.find(request => request.argv.includes('+messages-reply'))
+    const body = reply.argv.includes('--markdown')
+      ? reply.argv[reply.argv.indexOf('--markdown') + 1]
+      : reply.argv[reply.argv.indexOf('--text') + 1]
+    assert.match(body, /<at user_id="ou_liu">柳雅军<\/at>/)
   } finally {
     await bot.dispose()
     await rm(stateDir, { recursive: true, force: true })

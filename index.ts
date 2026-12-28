@@ -68,6 +68,7 @@ export { chooseTransport, decideReply, hasMarkdownTable, markdownMarkers } from 
 export { lintLayout } from './src/format/lint.js'
 export { hasTable } from './src/format/table.js'
 export { flattenTables, normalizeMentions, sanitizeForPost } from './src/format/sanitize.js'
+export { resolvePlainMentions } from './src/format/mentions.js'
 export { ACK_FALLBACK, ACK_POOL, pickAckReaction } from './src/format/reaction.js'
 export { idempotencyKey, messageText } from './src/lark.js'
 export { approvalCard, approvalResultCard, readCardAction } from './src/format/card.js'
@@ -873,7 +874,8 @@ export class FeishuBot {
   /** Best-effort reply from the hot path; never blocks or throws. */
   fireReply(event: FeishuEvent, text: string): void {
     if (this.stopping) return
-    this.cli.reply(event.messageId, text, { inThread: this.inThread(event), keySuffix: 'note' })
+    this.cli.resolveMentions(event.chatId, text)
+      .then(resolved => this.cli.reply(event.messageId, resolved, { inThread: this.inThread(event), keySuffix: 'note' }))
       .catch(error => this.ctx.logger.warn(`feishu-bot: note reply failed: ${String(error)}`))
   }
 
@@ -1732,6 +1734,10 @@ export class FeishuBot {
   async deliver(event: FeishuEvent, placeholder: string | undefined, chunks: string[]): Promise<boolean> {
     if (this.stopping) return false
     const inThread = this.inThread(event)
+    // Models write a plain "@姓名"; only `<at user_id="…">` is a real mention.
+    const resolvedChunks: string[] = []
+    for (const chunk of chunks) resolvedChunks.push(await this.cli.resolveMentions(event.chatId, chunk))
+    chunks = resolvedChunks
     let index = 0
     // Only ever edit/recall a message that is not the question itself.
     const target = placeholder === event.messageId ? undefined : placeholder
@@ -1877,7 +1883,8 @@ export class FeishuBot {
       return { messageId: recent.messageId }
     }
     const label = this.signingName()
-    const body = label === '' ? text : `来自 ${label} 的问询：\n\n${text}`
+    const resolved = await this.cli.resolveMentions(input.chatId, text)
+    const body = label === '' ? resolved : `来自 ${label} 的问询：\n\n${resolved}`
     const keySuffix = `manual-${Date.now()}`
     let messageId: string | undefined
     if (input.threadId === '') {
@@ -2195,19 +2202,10 @@ export class FeishuBot {
       }, this.config.timeoutMs)
       pending.timer.unref?.()
       this.pending.set(sessionId, pending)
-      const peers = this.registry.peersForChat(event.chatId)
-      const peerNames = peers.map(id => this.botNames.get(id) ?? id)
-      const delegation = this.config.delegateGuidance === '' ? '' : ` | 委派指引:${this.config.delegateGuidance}`
-      // Without this the model treats the Feishu question as something it must
-      // post back itself, calls feishu_send_to_chat, and the bridge then delivers
-      // its final answer too — the group gets the same reply twice.
-      const backTo = isPrivate ? '这条私聊' : isTopic ? '这个话题' : '本群'
-      const delivery = ` | 回复方式:你的最终回答会自动发回${backTo}，直接写答案即可；除非用户明确要求，不要调用 feishu_send_to_chat 再发一遍`
-      // "群里已绑定机器人" only means something in a group.
-      const peerTag = isPrivate || peers.length === 0 ? '' : ` | 群内已绑定机器人:${peerNames.join('、')}`
-      // The reply guidelines were written for groups; say once that this is not one.
-      const scene = isPrivate ? ' | 场景:一对一的飞书私聊（不是群聊），不要用「各位」「群里」这类措辞' : ''
-      const botTag = `机器人:${this.config.botName} | 机器人ID:${this.config.botId}${peerTag}${this.config.replyGuidelines === '' ? '' : ` | 回复要求:${this.config.replyGuidelines}`}${scene}${delegation}${delivery}`
+      // Static guidance (bot identity, reply requirements, delegation hint,
+      // delivery rule) lives in the Feishu tool descriptions. The user message
+      // carries only what changes per message: scene + ids + asker. It stays a
+      // short tail message, so the prompt-cache prefix is not disturbed.
       const scope = isPrivate
         ? `飞书私聊:${peer === undefined || peer === '' ? event.chatId : peer} | 私聊ID:${event.chatId}`
         : isTopic
@@ -2215,7 +2213,7 @@ export class FeishuBot {
           : groupName === undefined || groupName === ''
             ? `飞书群:${event.chatId}`
             : `飞书群:${groupName} | 群ID:${event.chatId}`
-      const header = `[${scope} | ${botTag} | 提问人:${asker}]\n${text}`
+      const header = `[${scope} | 提问人:${asker}]\n${text}`
       this.ctx.sessionController.prompt({
         requestId: randomUUID(),
         sessionId,
@@ -2726,6 +2724,20 @@ export async function apply(ctx: HostContext, config: unknown): Promise<void> {
   void host.start()
 }
 
+/**
+ * Static guidance for answering Feishu messages. Kept in a tool description —
+ * visible every request without entering the transcript — because per-message
+ * headers would repeat it forever and a system-prompt section is the cached
+ * prefix (changing it per turn would invalidate the whole prompt cache).
+ */
+function feishuReplyGuidance(config: Config): string {
+  const parts: string[] = []
+  if (config.replyGuidelines.trim() !== '') parts.push(`Feishu reply requirements: ${config.replyGuidelines.trim()}`)
+  parts.push('The message header names the scene: 飞书群 / 飞书群话题 → answer for the group members; 飞书私聊 → a one-to-one chat, do not use 「各位」「群里」. The final answer is delivered back to that chat automatically — do not call this tool to repeat it.')
+  if (config.delegateGuidance.trim() !== '') parts.push(`Delegation: ${config.delegateGuidance.trim()}`)
+  return parts.join(' ')
+}
+
 /** Let the current Session hand a group to itself, or to a fork of itself. */
 /**
  * Let the agent post into a Feishu conversation this Session owns.
@@ -2736,7 +2748,7 @@ export async function apply(ctx: HostContext, config: unknown): Promise<void> {
 export function registerSendTool(ctx: HostContext, bot: BotHost): void {
   ctx.effect(() => ctx.tools.register({
     name: 'feishu_send_to_chat',
-    description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user explicitly asks you to say something to that group, or to ask the people there a question. Do NOT use it to answer a question that has just been sent to you from a Feishu group — your final reply is delivered to that group automatically, so calling this would post the answer twice. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block.',
+    description: `Post a message into a Feishu group or topic that this Session already owns. Use it when the user explicitly asks you to say something to that group, or to ask the people there a question. Do NOT use it to answer a question that has just been sent to you from a Feishu group — your final reply is delivered to that group automatically, so calling this would post the answer twice. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block. ${feishuReplyGuidance(bot.config)}`,
     parameters: {
       chat: {
         type: 'string',

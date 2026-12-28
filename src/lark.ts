@@ -14,6 +14,7 @@
 
 import { decideReply } from './format/decide.js'
 import { flattenTables, normalizeMentions, sanitizeForPost } from './format/sanitize.js'
+import { resolvePlainMentions } from './format/mentions.js'
 import { hasTable } from './format/table.js'
 import { lintLayout } from './format/lint.js'
 import type { Logger, SubprocessLike, SubprocessOutcome } from './types.js'
@@ -148,6 +149,7 @@ export class LarkCli {
   private chatList: ChatSummary[] | undefined
   private chatListAt: number
   private readonly peerNames: Map<string, string>
+  private readonly chatMemberNames: Map<string, { at: number; byName: Map<string, string | null> }>
   /** Scopes this app is missing, learned from real failures. */
   private readonly missingScopes: Map<string, { at: number; command: string }>
 
@@ -167,6 +169,7 @@ export class LarkCli {
     this.chatList = undefined
     this.chatListAt = 0
     this.peerNames = new Map()
+    this.chatMemberNames = new Map()
     this.missingScopes = new Map()
   }
 
@@ -586,6 +589,58 @@ export class LarkCli {
       }
     }
     throw lastError instanceof Error ? lastError : new Error('cannot list group members')
+  }
+
+  /** Names of a chat's human members -> open_id (null when two members share the name). */
+  async chatMemberNameIndex(chatId: string): Promise<Map<string, string | null>> {
+    const hit = this.chatMemberNames.get(chatId)
+    if (hit !== undefined && Date.now() - hit.at < this.chatListTtlMs) return hit.byName
+    let lastError: unknown
+    for (const identity of ['bot', 'user'] as const) {
+      try {
+        const { stdout } = await this.run([
+          'im', '+chat-members-list',
+          '--chat-id', chatId,
+          '--as', identity,
+          '--page-all',
+          '--json',
+        ])
+        const parsed = parseCliJson(stdout) as { data?: { users?: Array<{ member_id?: unknown; name?: unknown }> } }
+        const byName = new Map<string, string | null>()
+        for (const user of parsed.data?.users ?? []) {
+          if (typeof user.member_id !== 'string' || user.member_id === '') continue
+          if (typeof user.name !== 'string' || user.name.trim() === '') continue
+          const name = user.name.trim()
+          const existing = byName.get(name)
+          byName.set(name, existing === undefined || existing === user.member_id ? user.member_id : null)
+        }
+        this.chatMemberNames.set(chatId, { at: Date.now(), byName })
+        return byName
+      } catch (error) {
+        lastError = error
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error('cannot list group members')
+  }
+
+  /**
+   * Turn plain `@姓名` text into Feishu's `<at user_id="…">` mention using the
+   * chat's member list. Unknown or ambiguous names stay as text; a lookup
+   * failure never blocks the answer.
+   */
+  async resolveMentions(chatId: string, text: string): Promise<string> {
+    if (!text.includes('@')) return text
+    try {
+      const index = await this.chatMemberNameIndex(chatId)
+      const result = resolvePlainMentions(text, index)
+      if (result.unresolved.length > 0) {
+        this.logger?.info(`feishu-bot: unresolved mention(s) in ${chatId}: ${result.unresolved.join(', ')}`)
+      }
+      return result.text
+    } catch (error) {
+      this.logger?.warn?.(`feishu-bot: cannot resolve mentions in ${chatId}: ${String(error)}`)
+      return text
+    }
   }
 
   /** Send a reply: post for supported Markdown, plain text otherwise. */

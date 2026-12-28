@@ -1,10 +1,10 @@
 /**
  * Outbound text clean-up for Feishu messages.
  *
- * Two things break posts in practice: an `<at>` tag inside a rich-text payload
- * (that syntax belongs to plain text messages, and the converter rejects it) and
- * "smart quotes" that a model emits around the `user_id`, which Feishu then fails
- * to parse as a mention.
+ * Feishu accepts the same inline `<at user_id="ou_…">名字</at>` form inside a
+ * rich-text (post) markdown block as in a plain text message, so both
+ * transports keep the real mention. "Smart quotes" that a model emits around
+ * the `user_id` would make Feishu fail to parse the mention, so they are fixed.
  */
 
 const AT_TAG = /<at\s+user_id=(["'“”‘’])([^"'“”‘’]+)\1\s*>(.*?)<\/at>/g
@@ -13,8 +13,8 @@ const AT_TAG = /<at\s+user_id=(["'“”‘’])([^"'“”‘’]+)\1\s*>(.*?)<
  * Rewrite `<at>` tags so Feishu parses them.
  *
  * @param text - message text as produced by the agent.
- * @param kind - transport the text will use: `text` keeps mentions, `post`
- *   cannot carry them, so they become plain `@name`.
+ * @param kind - transport the text will use. Both `text` and the markdown
+ *   blocks of `post` accept the inline `<at user_id="…">name</at>` form.
  * @returns text safe for that transport.
  */
 export function normalizeMentions(text: string, kind: 'text' | 'post'): string {
@@ -23,7 +23,6 @@ export function normalizeMentions(text: string, kind: 'text' | 'post'): string {
     const name = label.trim()
     // An empty label is intentional: Feishu renders the mentioned user's name,
     // and filling the id in would print a raw open_id in the message.
-    if (kind === 'post') return `@${name === '' ? id : name}`
     return `<at user_id="${id}">${name}</at>`
   })
   // A bare tag without a closing partner still needs straight quotes, or the

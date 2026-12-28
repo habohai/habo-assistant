@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { flattenTables, normalizeMentions, sanitizeForPost } from '../lib/index.js'
+import { flattenTables, normalizeMentions, resolvePlainMentions, sanitizeForPost } from '../lib/index.js'
 
 test('smart quotes inside a mention become straight quotes', () => {
   const text = '<at user_id=“ou_abc”>刘城</at> 收到'
   assert.equal(normalizeMentions(text, 'text'), '<at user_id="ou_abc">刘城</at> 收到')
 })
 
-test('a post turns mentions into plain text, because post cannot carry them', () => {
+test('a post keeps the real mention form, so it actually notifies the person', () => {
   const text = '<at user_id="ou_abc">刘城</at> 收到'
-  assert.equal(normalizeMentions(text, 'post'), '@刘城 收到')
+  assert.equal(normalizeMentions(text, 'post'), '<at user_id="ou_abc">刘城</at> 收到')
 })
 
 test('a tag without a body still gets straight quotes', () => {
@@ -60,4 +60,22 @@ test('an empty table cell does not produce a dangling label', () => {
 test('prose without tables is untouched', () => {
   const text = '普通一行\n\n- 列表项'
   assert.equal(flattenTables(text), text)
+})
+
+
+test('plain @姓名 becomes a real mention when the name is unique in the chat', () => {
+  const members = new Map([['柳雅军', 'ou_liu'], ['金艳', 'ou_jin']])
+  const out = resolvePlainMentions('@柳雅军 查了，@金艳 看一下', members)
+  assert.equal(out.text, '<at user_id="ou_liu">柳雅军</at> 查了，<at user_id="ou_jin">金艳</at> 看一下')
+  assert.deepEqual(out.unresolved, [])
+})
+
+test('ambiguous, unknown and code-span @names are left as text', () => {
+  const members = new Map([['柳雅军', null], ['金艳', 'ou_jin']])
+  const out = resolvePlainMentions('@柳雅军 hi\n`@金艳`\n```\n@金艳\n```\n@金艳 ok', members)
+  assert.equal(out.text.split('\n')[0], '@柳雅军 hi')
+  assert.ok(out.text.includes('`@金艳`'))
+  assert.ok(out.text.includes('```\n@金艳\n```'))
+  assert.equal(out.text.split('\n').pop(), '<at user_id="ou_jin">金艳</at> ok')
+  assert.deepEqual(out.unresolved, ['柳雅军'])
 })
