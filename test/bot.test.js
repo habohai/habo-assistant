@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { FeishuBot, normalizeConfig, idempotencyKey, BotHost } from '../lib/index.js'
+import { FeishuBot, normalizeConfig, idempotencyKey, BotHost, registerSendTool } from '../lib/index.js'
 
 /** Minimal DSH surface: only what the bridge touches. */
 function createHarness({ failEdit = false, echoReplyId = false } = {}) {
@@ -1033,6 +1033,35 @@ test('approving a waiting request reacts on the approval message', async () => {
     await waitFor(() => spawned.some(request => request.argv.includes('reactions')))
     const reaction = spawned.find(request => request.argv.includes('reactions'))
     assert.match(reaction.argv[reaction.argv.indexOf('--params') + 1], /om_approve/)
+    await new Promise(resolve => setTimeout(resolve, 40))
+  } finally {
+    await bot.dispose()
+    await rm(stateDir, { recursive: true, force: true })
+  }
+})
+
+
+test('feishu_send_to_chat does not post twice while answering this chat', async () => {
+  const { bot, stateDir, spawned } = await createBot()
+  try {
+    bot.cli.chatInfo = async chatId => ({ chatId, name: 'Runtime group', botMember: true })
+    await bot.bindChat('oc_1', 'ses_1')
+    const host = new BotHost(bot.ctx, bot.config, [bot])
+    let tool
+    registerSendTool({ effect: fn => fn(), tools: { register(definition) { tool = definition; return () => {} } } }, host)
+    // promptAndCollect owns this entry while the Feishu-originated turn runs.
+    bot.pending.set('ses_1', { chatId: 'oc_1', parts: [], resolve() {}, reject() {} })
+    const value = await tool.execute({ chat: 'oc_1', text: '结论' }, { agent: { session: { id: 'ses_1' } } })
+    assert.equal(value.deduplicated, true)
+    assert.equal(spawned.filter(request => request.argv.includes('+messages-send')).length, 0)
+    const rendered = tool.output.render({}, value)[0].text
+    assert.match(rendered, /final answer/i)
+
+    // A prompt from another chat is not a reason to block this chat.
+    bot.pending.set('ses_1', { chatId: 'oc_other', parts: [], resolve() {}, reject() {} })
+    const sent = await tool.execute({ chat: 'oc_1', text: '结论' }, { agent: { session: { id: 'ses_1' } } })
+    assert.equal(sent.deduplicated, undefined)
+    assert.ok(spawned.some(request => request.argv.includes('+messages-send')))
     await new Promise(resolve => setTimeout(resolve, 40))
   } finally {
     await bot.dispose()

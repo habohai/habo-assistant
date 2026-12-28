@@ -2643,6 +2643,11 @@ export class BotHost {
     return this.bots.some(bot => bot.isBotSession(sessionId))
   }
 
+  /** True while this Session is mid-turn on a Feishu prompt from this exact chat. */
+  isAnsweringFeishuTurn(sessionId: string, chatId: string): boolean {
+    return this.bots.some(bot => bot.pending.get(sessionId)?.chatId === chatId)
+  }
+
   seedHandoffSession(sessionId: string, title: string, botId?: string): void {
     this.pick(botId).seedHandoffSession(sessionId, title)
   }
@@ -2728,7 +2733,7 @@ export async function apply(ctx: HostContext, config: unknown): Promise<void> {
  * The user asks in natural language and the model composes the actual group
  * message, which is why this is a tool rather than a client-side forward.
  */
-function registerSendTool(ctx: HostContext, bot: BotHost): void {
+export function registerSendTool(ctx: HostContext, bot: BotHost): void {
   ctx.effect(() => ctx.tools.register({
     name: 'feishu_send_to_chat',
     description: 'Post a message into a Feishu group or topic that this Session already owns. Use it when the user explicitly asks you to say something to that group, or to ask the people there a question. Do NOT use it to answer a question that has just been sent to you from a Feishu group — your final reply is delivered to that group automatically, so calling this would post the answer twice. The chat can be given by name (as shown in the conversation info panel) or by id. Write for people, not for a log: lead with the conclusion, use 3-5 short bullet points, keep it under 300 characters, and never wrap fewer than three lines in a code block.',
@@ -2753,12 +2758,15 @@ function registerSendTool(ctx: HostContext, bot: BotHost): void {
           threadId: { type: 'string' },
           chatName: { type: 'string' },
           messageId: { type: 'string' },
+          deduplicated: { type: 'boolean' },
         },
         required: ['chatId', 'threadId'],
       },
-      render: (_args: unknown, value: { chatId: string; threadId: string; chatName?: string }) => [{
+      render: (_args: unknown, value: { chatId: string; threadId: string; chatName?: string; deduplicated?: boolean }) => [{
         type: 'text',
-        text: `Posted to ${value.chatName ?? value.chatId}${value.threadId === '' ? '' : ` (topic ${value.threadId})`}.`,
+        text: value.deduplicated === true
+          ? `Not posted: this turn is answering a Feishu message from ${value.chatName ?? value.chatId}, and its final answer is delivered there automatically. Do not call this tool again; just write the final answer.`
+          : `Posted to ${value.chatName ?? value.chatId}${value.threadId === '' ? '' : ` (topic ${value.threadId})`}.`,
       }],
     },
     presentCall: (args: { chat?: string; text?: string }) => ({
@@ -2773,6 +2781,12 @@ function registerSendTool(ctx: HostContext, bot: BotHost): void {
       const text = typeof args.text === 'string' ? args.text.trim() : ''
       if (text === '') throw new Error('text is required')
       const target = await bot.resolveOwnedConversation(sessionId, typeof args.chat === 'string' ? args.chat.trim() : '')
+      if (bot.isAnsweringFeishuTurn(sessionId, target.chatId)) {
+        // This turn's final answer is auto-delivered to the same chat. Posting
+        // here would deliver it twice, so accept the call without sending and
+        // let the model go straight to its final answer.
+        return { chatId: target.chatId, threadId: target.threadId, deduplicated: true }
+      }
       const sent = await bot.sendToChat({ sessionId, chatId: target.chatId, threadId: target.threadId, text })
       return {
         chatId: target.chatId,
